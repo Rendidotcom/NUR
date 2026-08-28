@@ -72,7 +72,7 @@ export const QuizTool: React.FC = () => {
                <ChevronRight size={14} className="rotate-180" /> {t('quiz_back', 'Kembali')}
              </button>
              <h3 className="text-xl font-extrabold text-slate-900 mb-2">{t('quiz_automation', 'Automasi Kuis')}</h3>
-             <p className="text-[14px] text-slate-500 mb-6 font-medium">{t('quiz_automationDesc', 'Trido AI akan membaca isi papan tulis Anda dan membuat pertanyaan yang relevan.')}</p>
+             <p className="text-[14px] text-slate-500 mb-6 font-medium">{t('quiz_automationDesc', 'NUR AI akan membaca isi papan tulis Anda dan membuat pertanyaan yang relevan.')}</p>
              
              <div className="space-y-4">
                 <div className="space-y-2">

@@ -45,7 +45,7 @@ export const DomOverlay: React.FC = () => {
     printWindow.document.write(`
       <html>
         <head>
-          <title>${el.componentType || 'Trido Document'}</title>
+          <title>${el.componentType || 'NUR Document'}</title>
           <script src="https://cdn.tailwindcss.com"></script>
           <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" />
           <style>

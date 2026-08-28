@@ -409,11 +409,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
           </Section>
 
           {/* About */}
-          <Section title={t('aboutTrido', 'Tentang Trido')}>
+          <Section title={t('aboutTrido', 'Tentang NUR')}>
             <div className="flex items-start gap-3 p-3 bg-blue-50 rounded-2xl">
               <Info size={16} className="text-blue-500 mt-0.5 shrink-0" />
               <p className="text-xs font-semibold text-blue-700 leading-relaxed">
-                {t('aboutTridoDesc', 'Trido adalah papan tulis AI untuk guru Indonesia yang dirancang bersama Pak Damar — guru Bahasa Indonesia dengan disabilitas fisik di Bandung. Teknologi ini bukan hanya tentang kecerdasan buatan; tapi tentang inklusivitas.')}
+                {t('aboutTridoDesc', 'NUR adalah papan tulis AI untuk guru Indonesia yang dirancang bersama Pak Damar — guru Bahasa Indonesia dengan disabilitas fisik di Bandung. Teknologi ini bukan hanya tentang kecerdasan buatan; tapi tentang inklusivitas.')}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs font-bold text-slate-500">

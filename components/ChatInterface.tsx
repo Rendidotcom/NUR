@@ -655,7 +655,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ canvasRef }) => {
                        <span className="text-[11.5px] font-medium text-slate-500 flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
                          {isListening || isThinking ? (
                             <span className="flex gap-1.5 items-center">
-                              {t('tridoAiActive', 'Trido AI Aktif')}
+                              {t('tridoAiActive', 'NUR AI Aktif')}
                               <div className="flex gap-1">
                                 <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce" />
                                 <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce" style={{animationDelay: '0.1s'}} />
