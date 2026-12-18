@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
       server: {
         port: Number(env.SERVER_PORT || CONFIG.server.defaultPort),
         host: CONFIG.server.host,
+        allowedHosts: true,
         watch: {
           ignored: ['**/rooms_persistence.json'],
         },
@@ -47,6 +48,7 @@ export default defineConfig(({ mode }) => {
             ]
           },
           workbox: {
+            maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
             globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
             runtimeCaching: [
               {
