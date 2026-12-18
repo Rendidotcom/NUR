@@ -1,5 +1,9 @@
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  if (allowedOrigin && req?.headers?.origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -28,6 +32,15 @@ export default async function handler(req: any, res: any) {
       forceTools
     } = body;
 
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20000) {
+      return res.status(400).json({ error: 'Prompt tidak valid atau terlalu panjang.', code: 'invalid_input', retryable: false });
+    }
+
+    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || process.env.VERTEX_PROJECT_ID || '').trim();
+    if (!projectId) {
+      return res.status(503).json({ error: 'Konfigurasi proyek AI belum tersedia.', code: 'missing_project', retryable: false });
+    }
+
     const modelName = (selectedVertexModel || selectedGeminiModel || process.env.VERTEX_MODEL || 'gemini-3.7-flash').trim();
 
     const { GoogleAuth } = await import('google-auth-library');
@@ -42,8 +55,7 @@ export default async function handler(req: any, res: any) {
     const client = await auth.getClient();
     const token = (await client.getAccessToken()).token;
 
-    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || 'gemma4good-494311').trim();
-    const location = (process.env.GOOGLE_CLOUD_LOCATION || 'global').trim();
+    const location = (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION || 'global').trim();
 
     const cleanCanvasBase64 = canvasImageBase64 ? canvasImageBase64.replace(/^data:image\/(png|jpeg|jpg);base64,/, "").trim() : "";
     const cleanInputImage = highResInputImage ? highResInputImage.replace(/^data:image\/(png|jpeg|jpg);base64,/, "").trim() : "";
@@ -230,8 +242,7 @@ CAPABILITIES & RULES:
   } catch (err: any) {
     const status = err.status || 500;
     return res.status(status).json({
-      error: err.message || 'Layanan AI mengalami kendala.',
-      stack: err.stack,
+      error: status === 401 ? 'Kunci API tidak valid.' : status === 429 ? 'Batas permintaan tercapai.' : 'Layanan AI mengalami kendala.',
       code: status === 401 ? 'invalid_key' : status === 429 ? 'rate_limited' : 'server_error',
       retryable: status >= 500 || status === 429
     });

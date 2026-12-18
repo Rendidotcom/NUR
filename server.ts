@@ -74,8 +74,32 @@ function loadRooms(): Map<string, RoomState> {
   return new Map();
 }
 
+const ROOM_ID_REGEX = /^[a-zA-Z0-9_-]{3,64}$/;
+const MAX_ROOMS = 1000;
+
+const isSafeKey = (key: string) => key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+
+const sanitizeRecord = <T extends Record<string, any>>(obj: unknown): T => {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {} as T;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (isSafeKey(k)) out[k] = v;
+  }
+  return out as T;
+};
+
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+    next();
+  });
+
   const PORT = Number(process.env.SERVER_PORT || CONFIG.server.defaultPort);
 
   // CORS: lock to specific origin in production via ALLOWED_ORIGIN env var.
@@ -85,6 +109,7 @@ async function startServer() {
 
   const httpServer = createServer(app);
   const io = new Server<ClientToServerEvents, ServerToClientEvents, SocketInterServerEvents, SocketData>(httpServer, {
+    maxHttpBufferSize: 5e6,
     cors: {
       origin: allowedOrigin,
       methods: ["GET", "POST"]
@@ -98,8 +123,16 @@ async function startServer() {
     logger.info("Client connected", { socketId: socket.id });
 
     socket.on("join-room", (roomId: string) => {
+      if (typeof roomId !== 'string' || !ROOM_ID_REGEX.test(roomId)) {
+        socket.emit('sync-error', { message: 'Invalid room ID' });
+        return;
+      }
       socket.join(roomId);
       if (!rooms.has(roomId)) {
+        if (rooms.size >= MAX_ROOMS) {
+          const oldestKey = rooms.keys().next().value;
+          if (oldestKey) rooms.delete(oldestKey);
+        }
         rooms.set(roomId, { state: [], viewports: {}, domElements: {}, lastViewport: null });
         saveRooms(rooms);
       }
@@ -119,6 +152,7 @@ async function startServer() {
 
     // Receive full or incremental canvas updates
     socket.on("canvas-update", ({ roomId, data }) => {
+      if (typeof roomId !== 'string' || !ROOM_ID_REGEX.test(roomId) || !socket.rooms.has(roomId)) return;
       const room = rooms.get(roomId);
       if (room) {
         room.state = data;
@@ -129,6 +163,8 @@ async function startServer() {
 
     // Receive incremental canvas object delta updates
     socket.on("canvas-delta", ({ roomId, delta }) => {
+      if (typeof roomId !== 'string' || !ROOM_ID_REGEX.test(roomId) || !socket.rooms.has(roomId)) return;
+      if (!delta || typeof delta.objectId !== 'string') return;
       const room = rooms.get(roomId);
       if (room) {
         if (room.state && !Array.isArray(room.state)) {
@@ -168,6 +204,8 @@ async function startServer() {
 
     // Receive viewport updates
     socket.on("viewport-update", ({ roomId, viewport }) => {
+      if (typeof roomId !== 'string' || !ROOM_ID_REGEX.test(roomId) || !socket.rooms.has(roomId)) return;
+      if (!Array.isArray(viewport) || viewport.length !== 6 || viewport.some(n => typeof n !== 'number' || !Number.isFinite(n))) return;
       const room = rooms.get(roomId);
       if (room) {
         room.viewports[socket.id] = viewport;
@@ -181,12 +219,14 @@ async function startServer() {
     });
 
     socket.on("dom-elements-update", ({ roomId, domElements }) => {
+      if (typeof roomId !== 'string' || !ROOM_ID_REGEX.test(roomId) || !socket.rooms.has(roomId)) return;
+      const safeDom = sanitizeRecord(domElements);
       const room = rooms.get(roomId);
       if (room) {
-        room.domElements = domElements;
+        room.domElements = safeDom;
         saveRooms(rooms);
       }
-      socket.to(roomId).emit("dom-elements-update", domElements);
+      socket.to(roomId).emit("dom-elements-update", safeDom);
     });
 
     socket.on("disconnect", () => {

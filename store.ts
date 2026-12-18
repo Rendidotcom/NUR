@@ -62,9 +62,6 @@ interface AppStore extends AgentState {
   aiPreference: AiPreference;
   setAiPreference: (pref: AiPreference) => void;
 
-  geminiApiKey: string;
-  setGeminiApiKey: (key: string) => void;
-
   ollamaBaseUrl: string;
   setOllamaBaseUrl: (url: string) => void;
 
@@ -174,12 +171,14 @@ const getInitialAiPreference = (): AiPreference => {
   const saved = localStorage.getItem('ai_preference');
   return (saved === 'gemini' || saved === 'ollama' || saved === 'vertex' || saved === 'auto') 
     ? (saved as AiPreference) 
-    : 'vertex';
+    : 'auto';
 };
 
-const getInitialGeminiApiKey = (): string => {
-  return localStorage.getItem('gemini_api_key') || '';
-};
+// Purge any legacy client-stored API keys so secrets remain strictly server-side
+try {
+  localStorage.removeItem('gemini_api_key');
+  localStorage.removeItem('gemini_api_key_override');
+} catch { /* ignore */ }
 
 const getInitialOllamaBaseUrl = (): string => {
   return localStorage.getItem('ollama_base_url') || '';
@@ -459,12 +458,6 @@ export const useStore = create<AppStore>((set, get) => ({
   setAiPreference: (pref) => {
     localStorage.setItem('ai_preference', pref);
     set({ aiPreference: pref });
-  },
-
-  geminiApiKey: getInitialGeminiApiKey(),
-  setGeminiApiKey: (key) => {
-    localStorage.setItem('gemini_api_key', key);
-    set({ geminiApiKey: key });
   },
 
   ollamaBaseUrl: getInitialOllamaBaseUrl(),

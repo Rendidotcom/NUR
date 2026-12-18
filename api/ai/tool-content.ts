@@ -1,5 +1,9 @@
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  if (allowedOrigin && req?.headers?.origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -14,6 +18,15 @@ export default async function handler(req: any, res: any) {
     body = body || {};
 
     const { toolId, prompt, selectedVertexModel } = body;
+    if (!['mindmap', 'quiz', 'website', 'summary'].includes(toolId) || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20000) {
+      return res.status(400).json({ error: 'Input alat AI tidak valid.', code: 'invalid_input', retryable: false });
+    }
+
+    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || process.env.VERTEX_PROJECT_ID || '').trim();
+    if (!projectId) {
+      return res.status(503).json({ error: 'Konfigurasi proyek AI belum tersedia.', code: 'missing_project', retryable: false });
+    }
+
     const modelName = (selectedVertexModel || process.env.VERTEX_MODEL || 'gemini-3.7-flash').trim();
 
     const { GoogleAuth } = await import('google-auth-library');
@@ -28,8 +41,7 @@ export default async function handler(req: any, res: any) {
     const client = await auth.getClient();
     const token = (await client.getAccessToken()).token;
 
-    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || 'gemma4good-494311').trim();
-    const location = (process.env.GOOGLE_CLOUD_LOCATION || 'global').trim();
+    const location = (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION || 'global').trim();
 
     let promptText = "";
     if (toolId === 'mindmap') {
@@ -97,10 +109,9 @@ Format your response in Markdown. Text: "${prompt}"`;
     }
 
     return res.status(200).json({ result: parsedResult });
-  } catch (err: any) {
+  } catch {
     return res.status(500).json({
-      error: err.message || String(err),
-      stack: err.stack,
+      error: 'Layanan AI gagal memproses konten alat.',
       code: 'server_error',
       retryable: true
     });

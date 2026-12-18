@@ -29,7 +29,7 @@ export const CONFIG = {
     vertex: {
       model: 'gemini-3.7-flash',
       location: 'global',
-      projectId: 'gemma4good-494311',
+      projectId: '',
       probeTimeoutMs: 3000,
       generation: {
         temperature: 0.2,

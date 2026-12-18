@@ -1,5 +1,9 @@
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  if (allowedOrigin && req?.headers?.origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -7,8 +11,8 @@ export default async function handler(req: any, res: any) {
     return res.status(200).end();
   }
 
-  res.status(200).json({
-    success: true,
-    message: 'Pengunduhan model lokal hanya berlaku pada instans lokal Trido.'
+  return res.status(403).json({
+    success: false,
+    error: 'Pengunduhan model lokal dinonaktifkan di mode serverless.'
   });
 }

@@ -23,17 +23,68 @@ export const CalculatorTool: React.FC = () => {
     setIsDone(false);
   };
 
+  const evaluateExpression = (expr: string): number => {
+    const normalized = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+    if (!/^[0-9+\-*/.%]+$/.test(normalized)) {
+      throw new Error('Invalid expression');
+    }
+    const tokens = normalized.match(/(\d+(?:\.\d+)?|[+\-*/%])/g);
+    if (!tokens || tokens.length === 0) throw new Error('Empty expression');
+
+    // Merge unary +/- signs
+    const values: (number | string)[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if ((tok === '-' || tok === '+') && (i === 0 || ['+', '-', '*', '/', '%'].includes(tokens[i - 1]))) {
+        const next = tokens[++i];
+        if (next === undefined || isNaN(Number(next))) throw new Error('Invalid unary expression');
+        values.push(Number(tok + next));
+      } else if (!['+', '-', '*', '/', '%'].includes(tok)) {
+        const num = Number(tok);
+        if (!Number.isFinite(num)) throw new Error('Invalid number');
+        values.push(num);
+      } else {
+        values.push(tok);
+      }
+    }
+
+    // Precedence pass 1: *, /, %
+    const pass1: (number | string)[] = [values[0]];
+    for (let i = 1; i < values.length; i += 2) {
+      const op = values[i];
+      const rhs = values[i + 1];
+      if (typeof rhs !== 'number') throw new Error('Invalid syntax');
+      if (op === '*' || op === '/' || op === '%') {
+        const lhs = pass1.pop();
+        if (typeof lhs !== 'number') throw new Error('Invalid syntax');
+        if ((op === '/' || op === '%') && rhs === 0) throw new Error('Division by zero');
+        pass1.push(op === '*' ? lhs * rhs : op === '/' ? lhs / rhs : lhs % rhs);
+      } else {
+        pass1.push(op, rhs);
+      }
+    }
+
+    // Precedence pass 2: +, -
+    let acc = pass1[0];
+    if (typeof acc !== 'number') throw new Error('Invalid syntax');
+    for (let i = 1; i < pass1.length; i += 2) {
+      const op = pass1[i];
+      const rhs = pass1[i + 1];
+      if (typeof rhs !== 'number') throw new Error('Invalid syntax');
+      acc = op === '+' ? acc + rhs : acc - rhs;
+    }
+    if (!Number.isFinite(acc)) throw new Error('Non-finite result');
+    return acc;
+  };
+
   const calculate = () => {
     try {
       const fullEquation = equation + display;
-      // Using Function constructor as a safer alternative to eval for simple math if needed, 
-      // but here we can just parse it simply or use eval if we trust the input source (which is internal state)
-      // For a real app, a math parser library is better.
-      const result = eval(fullEquation.replace('×', '*').replace('÷', '/'));
+      const result = evaluateExpression(fullEquation);
       setDisplay(String(Number(result.toFixed(8))));
       setEquation('');
       setIsDone(true);
-    } catch (e) {
+    } catch {
       setDisplay('Error');
       setEquation('');
       setIsDone(true);

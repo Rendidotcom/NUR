@@ -4,7 +4,15 @@ import { tools, buildSystemInstruction, validateFunctionCalls, extractThinking, 
 import { CONFIG } from "../constants";
 import { createLogger } from "../utils/logger";
 
-const getAiClient = (customKey?: string) => new GoogleGenAI({ apiKey: customKey || process.env.GEMINI_API_KEY || process.env.API_KEY || "dummy" });
+const getAiClient = (customKey?: string) => {
+  const apiKey = customKey || process.env.GEMINI_API_KEY || process.env.API_KEY;
+  if (!apiKey) {
+    const err: any = new Error('GEMINI_API_KEY is not configured on the server.');
+    err.status = 401;
+    throw err;
+  }
+  return new GoogleGenAI({ apiKey });
+};
 const logger = createLogger('gemini-adapter');
 
 export const generateAgentActionsGemini = async (

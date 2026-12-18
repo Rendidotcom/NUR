@@ -1,5 +1,9 @@
 export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  if (allowedOrigin && req?.headers?.origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -14,8 +18,13 @@ export default async function handler(req: any, res: any) {
     body = body || {};
 
     const { base64Audio, selectedVertexModel } = body;
-    if (!base64Audio) {
-      return res.status(400).json({ error: 'Data audio base64 diperlukan.' });
+    if (typeof base64Audio !== 'string' || !base64Audio.trim() || base64Audio.length > 15_000_000) {
+      return res.status(400).json({ error: 'Data audio tidak valid atau terlalu besar.' });
+    }
+
+    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || process.env.VERTEX_PROJECT_ID || '').trim();
+    if (!projectId) {
+      return res.status(503).json({ error: 'Konfigurasi proyek AI belum tersedia.', code: 'missing_project', retryable: false });
     }
 
     const modelName = (selectedVertexModel || process.env.VERTEX_MODEL || 'gemini-3.7-flash').trim();
@@ -32,8 +41,7 @@ export default async function handler(req: any, res: any) {
     const client = await auth.getClient();
     const token = (await client.getAccessToken()).token;
 
-    const projectId = (process.env.GOOGLE_CLOUD_PROJECT || 'gemma4good-494311').trim();
-    const location = (process.env.GOOGLE_CLOUD_LOCATION || 'global').trim();
+    const location = (process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION || 'global').trim();
     const cleanAudio = base64Audio.replace(/^data:audio\/\w+;base64,/, "").trim();
 
     const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`;
@@ -65,10 +73,9 @@ export default async function handler(req: any, res: any) {
     let text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
     text = text.replace(/^["']|["']$/g, '').trim();
     return res.status(200).json({ text });
-  } catch (err: any) {
+  } catch {
     return res.status(500).json({
-      error: err.message || String(err),
-      stack: err.stack,
+      error: 'Gagal melakukan transkripsi audio.',
       code: 'server_error',
       retryable: true
     });

@@ -37,7 +37,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const { t } = useTranslation();
   const {
     aiPreference, setAiPreference,
-    geminiApiKey, setGeminiApiKey,
     ollamaBaseUrl, setOllamaBaseUrl,
     selectedGeminiModel, setSelectedGeminiModel,
     selectedOllamaModel, setSelectedOllamaModel,
@@ -48,7 +47,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   } = useStore();
 
   // Local state — only commit to store/localStorage on Save
-  const [localKey, setLocalKey] = useState(geminiApiKey);
   const [localOllamaUrl, setLocalOllamaUrl] = useState(ollamaBaseUrl || 'http://localhost:11434');
   const [localGeminiModel, setLocalGeminiModel] = useState(selectedGeminiModel);
   const [localOllamaModel, setLocalOllamaModel] = useState(selectedOllamaModel);
@@ -56,7 +54,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [localName, setLocalName] = useState(userName);
   const [localAiPref, setLocalAiPref] = useState(aiPreference);
   const [localLang, setLocalLang] = useState(language);
-  const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('trido_sound') !== 'off');
 
@@ -71,7 +68,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
-          geminiApiKey: localKey, 
           ollamaBaseUrl: localOllamaUrl,
           selectedOllamaModel: localOllamaModel 
         })
@@ -95,7 +91,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   }, []);
 
   const handleSave = () => {
-    setGeminiApiKey(localKey);
     setOllamaBaseUrl(localOllamaUrl);
     setSelectedGeminiModel(localGeminiModel);
     setSelectedOllamaModel(localOllamaModel);
@@ -103,7 +98,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     setUserName(localName);
     setAiPreference(localAiPref);
     setLanguage(localLang);
-    localStorage.setItem('gemini_api_key', localKey);
     localStorage.setItem('ollama_base_url', localOllamaUrl);
     localStorage.setItem('selected_gemini_model', localGeminiModel);
     localStorage.setItem('selected_ollama_model', localOllamaModel);
@@ -229,35 +223,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
             {/* Gemini Key & Model */}
             {isGeminiMode && (
               <>
-                <Field
-                  label={t('geminiApiKey', 'Kunci API Gemini')}
-                  hint={t('geminiApiKeyHint', 'Kunci disimpan di browser Anda saja — tidak pernah dikirim ke server kami.')}
-                >
-                  <div className="relative">
-                    <Key size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type={showKey ? 'text' : 'password'}
-                      value={localKey}
-                      onChange={e => setLocalKey(e.target.value)}
-                      placeholder="AIzaSy..."
-                      className={`${inputCls} pl-10 pr-10`}
-                    />
-                    <button
-                      onClick={() => setShowKey(v => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
+                <div className="flex items-start gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                  <Shield size={16} className="text-blue-600 mt-0.5 shrink-0" />
+                  <div className="text-xs text-slate-600 font-medium leading-relaxed">
+                    {t('serverManagedKeyHint', 'Kunci API Gemini dikelola secara aman di sisi server melalui environment variable (GEMINI_API_KEY) dan tidak pernah disimpan di browser.')}
                   </div>
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:underline mt-1"
-                  >
-                    <ExternalLink size={11} /> {t('getFreeApiKey', 'Dapatkan kunci API gratis di Google AI Studio')}
-                  </a>
-                </Field>
+                </div>
 
                 <Field
                   label={t('geminiModel', 'Model Gemini / Gemma')}

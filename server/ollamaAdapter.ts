@@ -3,9 +3,19 @@ import { CanvasObjectData } from "../types";
 import { tools, buildSystemInstruction, validateFunctionCalls, ViewportBounds, extractThinking, getCapability } from "./aiTools.js";
 import { CONFIG } from "../constants";
 import { createLogger } from "../utils/logger";
+import { sanitizeOllamaBaseUrl } from "./urlValidator";
 
 const logger = createLogger('ollama-adapter');
-const getOllamaUrl = (customUrl?: string) => customUrl || process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL || CONFIG.ai.ollama.defaultBaseUrl;
+const getServerOllamaUrl = () => sanitizeOllamaBaseUrl(
+  process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL,
+  CONFIG.ai.ollama.defaultBaseUrl,
+  false
+);
+const getOllamaUrl = (customUrl?: string) => sanitizeOllamaBaseUrl(
+  customUrl,
+  getServerOllamaUrl(),
+  true
+);
 
 export const generateAgentActionsOllama = async (
   prompt: string,

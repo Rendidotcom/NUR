@@ -401,7 +401,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ canvasRef }) => {
                 const base64 = (reader.result as string).split(',')[1];
                 const storeState = useStore.getState() as any;
                 const aiPreference = storeState.aiPreference || 'auto';
-                const geminiApiKey = storeState.geminiApiKey || undefined;
                 const ollamaBaseUrl = storeState.ollamaBaseUrl || undefined;
 
                 const response = await fetch('/api/ai/transcribe', {
@@ -410,7 +409,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ canvasRef }) => {
                   body: JSON.stringify({ 
                     base64Audio: base64,
                     aiPreference,
-                    geminiApiKey,
                     ollamaBaseUrl
                   })
                 });

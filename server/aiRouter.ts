@@ -1,6 +1,7 @@
 import { Router } from "express";
 import express from "express";
-import type { Response } from "express";
+import type { Request, Response, NextFunction } from "express";
+import { z } from "zod";
 import {
   generateAgentActionsGemini,
   generateToolContentGemini,
@@ -19,11 +20,84 @@ import {
 import { CONFIG } from "../constants";
 import { AiPreference } from "../types";
 import { createLogger } from "../utils/logger";
+import { sanitizeOllamaBaseUrl } from "./urlValidator";
 
 export const aiRouter = Router();
 const logger = createLogger('ai-router');
 
 aiRouter.use(express.json({ limit: CONFIG.ai.request.bodyLimit }));
+
+// Lightweight in-memory sliding-window rate limiter per IP
+const rateLimitStore = new Map<string, number[]>();
+const createRateLimiter = (maxRequests: number, windowMs: number) => (req: Request, res: Response, next: NextFunction) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const timestamps = (rateLimitStore.get(ip) || []).filter(t => now - t < windowMs);
+  if (timestamps.length >= maxRequests) {
+    return res.status(429).json({
+      error: 'Terlalu banyak permintaan. Silakan tunggu sebentar.',
+      code: 'rate_limited',
+      retryable: true
+    });
+  }
+  timestamps.push(now);
+  rateLimitStore.set(ip, timestamps);
+  if (rateLimitStore.size > 5000) {
+    const oldestKey = rateLimitStore.keys().next().value;
+    if (oldestKey) rateLimitStore.delete(oldestKey);
+  }
+  next();
+};
+
+const aiGenerateLimiter = createRateLimiter(30, 60_000);
+const aiPullLimiter = createRateLimiter(5, 60_000);
+
+const GenerateRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(20000),
+  canvasImageBase64: z.string().max(15_000_000).optional().default(''),
+  canvasObjects: z.array(z.any()).max(500).optional().default([]),
+  viewport: z.object({
+    width: z.number().finite().positive().max(20000),
+    height: z.number().finite().positive().max(20000),
+  }).optional().default({ width: 1920, height: 1080 }),
+  highResInputImage: z.string().max(15_000_000).nullable().optional(),
+  history: z.array(z.object({
+    role: z.enum(['user', 'model']),
+    text: z.string().max(20000)
+  })).max(50).optional().default([]),
+  pageContext: z.object({
+    current: z.number().int().min(0),
+    total: z.number().int().min(1)
+  }).optional(),
+  domElements: z.record(z.string(), z.any()).optional().default({}),
+  aiPreference: z.enum(['auto', 'gemini', 'ollama', 'vertex']).optional(),
+  ollamaBaseUrl: z.string().max(500).optional(),
+  selectedGeminiModel: z.string().max(100).optional(),
+  selectedOllamaModel: z.string().max(100).optional(),
+  selectedVertexModel: z.string().max(100).optional(),
+  intent: z.string().max(50).optional(),
+  forceTools: z.boolean().optional(),
+  lessonContext: z.any().optional()
+});
+
+const ToolContentRequestSchema = z.object({
+  toolId: z.enum(['mindmap', 'quiz', 'website', 'summary']),
+  prompt: z.string().trim().min(1).max(20000),
+  aiPreference: z.enum(['auto', 'gemini', 'ollama', 'vertex']).optional(),
+  ollamaBaseUrl: z.string().max(500).optional(),
+  selectedGeminiModel: z.string().max(100).optional(),
+  selectedOllamaModel: z.string().max(100).optional(),
+  selectedVertexModel: z.string().max(100).optional(),
+});
+
+const TranscribeRequestSchema = z.object({
+  base64Audio: z.string().min(1).max(15_000_000),
+  aiPreference: z.enum(['auto', 'gemini', 'ollama', 'vertex']).optional(),
+  ollamaBaseUrl: z.string().max(500).optional(),
+  selectedGeminiModel: z.string().max(100).optional(),
+  selectedOllamaModel: z.string().max(100).optional(),
+  selectedVertexModel: z.string().max(100).optional(),
+});
 
 type AiMode = 'gemini' | 'ollama' | 'vertex';
 type AiErrorCode = 'invalid_key' | 'no_internet' | 'rate_limited' | 'model_not_found' | 'local_unavailable' | 'server_error';
@@ -51,7 +125,14 @@ const getPreferredAutoMode = (): AiMode => {
   return process.env.GEMINI_API_KEY || process.env.API_KEY ? 'gemini' : 'ollama';
 };
 
-const getOllamaUrl = () => process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL || CONFIG.ai.ollama.defaultBaseUrl;
+const getOllamaUrl = (customUrl?: string) => {
+  const serverUrl = sanitizeOllamaBaseUrl(
+    process.env.OLLAMA_BASE_URL || process.env.OLLAMA_URL,
+    CONFIG.ai.ollama.defaultBaseUrl,
+    false
+  );
+  return sanitizeOllamaBaseUrl(customUrl, serverUrl, true);
+};
 const getOllamaModel = () => process.env.OLLAMA_MODEL || CONFIG.ai.ollama.model;
 const getGeminiModel = () => process.env.GEMINI_MODEL || CONFIG.ai.gemini.model;
 
@@ -61,8 +142,8 @@ const STATUS_CACHE_TTL_MS = 15_000;
 type CachedStatus = Awaited<ReturnType<typeof _getAvailableMode>>;
 const statusCache = new Map<string, { ts: number; value: CachedStatus }>();
 
-const probeGemini = async (customKey?: string) => {
-  const key = customKey || process.env.GEMINI_API_KEY || process.env.API_KEY;
+const probeGemini = async () => {
+  const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
   if (!key) {
     return { online: false, reason: 'missing_key' };
   }
@@ -78,7 +159,7 @@ const probeVertex = async () => {
 };
 
 const probeOllama = async (customUrl?: string, customModel?: string) => {
-  const url = customUrl || getOllamaUrl();
+  const url = getOllamaUrl(customUrl);
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), CONFIG.ai.ollama.probeTimeoutMs);
@@ -112,7 +193,6 @@ const probeOllama = async (customUrl?: string, customModel?: string) => {
 
 // Internal uncached implementation
 const _getAvailableMode = async (
-  customGeminiKey?: string,
   customOllamaUrl?: string,
   customOllamaModel?: string
 ): Promise<{
@@ -126,7 +206,7 @@ const _getAvailableMode = async (
   envGeminiModel?: string | null;
 }> => {
   const configuredMode = getConfiguredMode();
-  const gemini = await probeGemini(customGeminiKey);
+  const gemini = await probeGemini();
   const ollama = await probeOllama(customOllamaUrl, customOllamaModel);
   const vertex = await probeVertex();
 
@@ -145,7 +225,7 @@ const _getAvailableMode = async (
   }
 
   if (preferredMode === 'gemini') {
-    const key = customGeminiKey || process.env.GEMINI_API_KEY || process.env.API_KEY;
+    const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
     if (gemini.online || key) {
       return { mode: 'gemini', model: getGeminiModel(), online: gemini.online, reason: gemini.reason, geminiStatus: geminiInfo, ollamaStatus: ollamaInfo, vertexStatus: vertexInfo, envGeminiModel: process.env.GEMINI_MODEL || null };
     }
@@ -172,21 +252,24 @@ const _getAvailableMode = async (
 
 // Cached wrapper
 const getAvailableMode = async (
-  customGeminiKey?: string,
   customOllamaUrl?: string,
   customOllamaModel?: string
 ): Promise<CachedStatus> => {
-  const cacheKey = `${customGeminiKey || ''}|${customOllamaUrl || ''}|${customOllamaModel || ''}`;
+  const safeUrl = getOllamaUrl(customOllamaUrl);
+  const cacheKey = `${safeUrl}|${customOllamaModel || ''}`;
   const cached = statusCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < STATUS_CACHE_TTL_MS) {
     return cached.value;
   }
-  const value = await _getAvailableMode(customGeminiKey, customOllamaUrl, customOllamaModel);
+  const value = await _getAvailableMode(safeUrl, customOllamaModel);
   statusCache.set(cacheKey, { ts: Date.now(), value });
   return value;
 };
 
-aiRouter.post("/pull-model", async (req, res) => {
+aiRouter.post("/pull-model", aiPullLimiter, async (req, res) => {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_MODEL_PULL !== 'true') {
+    return res.status(403).json({ success: false, error: 'Pengunduhan model jarak jauh dinonaktifkan di mode produksi.' });
+  }
   const url = getOllamaUrl();
   try {
     const response = await fetch(`${url}/api/pull`, {
@@ -201,7 +284,7 @@ aiRouter.post("/pull-model", async (req, res) => {
       res.status(response.status).json({ success: false, error: `Gagal menarik model: ${response.statusText}` });
     }
   } catch (e: any) {
-    res.status(500).json({ success: false, error: e.message });
+    res.status(500).json({ success: false, error: 'Gagal menghubungi layanan Ollama lokal.' });
   }
 });
 
@@ -245,15 +328,13 @@ const sendAiError = (res: Response, error: unknown) => {
 
 const getCandidateModes = (
   configuredMode: AiPreference,
-  status: CachedStatus,
-  customGeminiKey?: string
+  status: CachedStatus
 ): AiMode[] => {
   const candidateModes: AiMode[] = [];
-  const geminiKeyExists = !!(customGeminiKey || process.env.GEMINI_API_KEY || process.env.API_KEY);
+  const geminiKeyExists = !!(process.env.GEMINI_API_KEY || process.env.API_KEY);
 
   if (configuredMode !== 'auto') {
     candidateModes.push(configuredMode as AiMode);
-    // Add other modes as fallbacks if configured/online
     if (configuredMode !== 'vertex' && status.vertexStatus?.online) {
       candidateModes.push('vertex');
     }
@@ -264,7 +345,6 @@ const getCandidateModes = (
       candidateModes.push('ollama');
     }
   } else {
-    // Under 'auto', start with the probed preferred mode, then others
     if (status.mode !== 'unavailable') {
       candidateModes.push(status.mode as AiMode);
     }
@@ -281,22 +361,29 @@ const getCandidateModes = (
   return candidateModes;
 };
 
-aiRouter.get("/status", async (req, res) => {
+aiRouter.get("/status", async (_req, res) => {
   res.json(await getAvailableMode());
 });
 
 aiRouter.post("/status", async (req, res) => {
-  const { geminiApiKey, ollamaBaseUrl, selectedOllamaModel } = req.body;
-  res.json(await getAvailableMode(geminiApiKey, ollamaBaseUrl, selectedOllamaModel));
+  const { ollamaBaseUrl, selectedOllamaModel } = req.body || {};
+  const safeOllamaUrl = typeof ollamaBaseUrl === 'string' ? getOllamaUrl(ollamaBaseUrl) : undefined;
+  const safeOllamaModel = typeof selectedOllamaModel === 'string' ? selectedOllamaModel.slice(0, 100) : undefined;
+  res.json(await getAvailableMode(safeOllamaUrl, safeOllamaModel));
 });
 
-aiRouter.post("/generate", async (req, res) => {
+aiRouter.post("/generate", aiGenerateLimiter, async (req, res) => {
   try {
-    const { prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, aiPreference, geminiApiKey, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel, intent, forceTools, lessonContext } = req.body;
+    const parsed = GenerateRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Input permintaan AI tidak valid.', code: 'invalid_input', retryable: false });
+    }
+    const { prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, aiPreference, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel, intent, forceTools, lessonContext } = parsed.data;
+    const safeOllamaUrl = getOllamaUrl(ollamaBaseUrl);
     const configuredMode = getRuntimePreference(aiPreference);
-    const status = await getAvailableMode(geminiApiKey, ollamaBaseUrl, selectedOllamaModel);
+    const status = await getAvailableMode(safeOllamaUrl, selectedOllamaModel);
 
-    const candidateModes = getCandidateModes(configuredMode, status, geminiApiKey);
+    const candidateModes = getCandidateModes(configuredMode, status);
 
     if (candidateModes.length === 0 || status.mode === 'unavailable') {
       let reason = 'no_internet';
@@ -315,7 +402,7 @@ aiRouter.post("/generate", async (req, res) => {
 
       return res.status(503).json({
         error: `Layanan ${serviceName} tidak tersedia.`,
-        code: reason === 'invalid_key' || reason === 'missing_project' ? 'invalid_key' : 'no_internet',
+        code: reason === 'invalid_key' || reason === 'missing_project' || reason === 'missing_key' ? 'invalid_key' : 'no_internet',
         retryable: true
       });
     }
@@ -335,11 +422,11 @@ aiRouter.post("/generate", async (req, res) => {
             );
           } else if (mode === 'gemini') {
             result = await generateAgentActionsGemini(
-              prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, geminiApiKey, intent, forceTools, lessonContext, selectedGeminiModel
+              prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, undefined, intent, forceTools, lessonContext, selectedGeminiModel
             );
           } else if (mode === 'ollama') {
             result = await generateAgentActionsOllama(
-              prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, ollamaBaseUrl, intent, forceTools, lessonContext, selectedOllamaModel || status.ollamaStatus?.activeModel
+              prompt, canvasImageBase64, canvasObjects, viewport, highResInputImage, history, pageContext, domElements, safeOllamaUrl, intent, forceTools, lessonContext, selectedOllamaModel || status.ollamaStatus?.activeModel
             );
           }
           modeSuccess = true;
@@ -360,8 +447,7 @@ aiRouter.post("/generate", async (req, res) => {
     }
 
     if (!success) {
-      const errDetail = lastError?.message ? ` (${lastError.message})` : '';
-      throw lastError || new Error(`Semua penyedia AI yang dikonfigurasi gagal memproses permintaan.${errDetail}`);
+      throw lastError || new Error('Semua penyedia AI yang dikonfigurasi gagal memproses permintaan.');
     }
 
     res.json(result);
@@ -371,13 +457,18 @@ aiRouter.post("/generate", async (req, res) => {
   }
 });
 
-aiRouter.post("/tool-content", async (req, res) => {
+aiRouter.post("/tool-content", aiGenerateLimiter, async (req, res) => {
   try {
-    const { toolId, prompt, aiPreference, geminiApiKey, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel } = req.body;
+    const parsed = ToolContentRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Input alat AI tidak valid.', code: 'invalid_input', retryable: false });
+    }
+    const { toolId, prompt, aiPreference, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel } = parsed.data;
+    const safeOllamaUrl = getOllamaUrl(ollamaBaseUrl);
     const configuredMode = getRuntimePreference(aiPreference);
-    const status = await getAvailableMode(geminiApiKey, ollamaBaseUrl, selectedOllamaModel);
+    const status = await getAvailableMode(safeOllamaUrl, selectedOllamaModel);
 
-    const candidateModes = getCandidateModes(configuredMode, status, geminiApiKey);
+    const candidateModes = getCandidateModes(configuredMode, status);
 
     if (candidateModes.length === 0 || status.mode === 'unavailable') {
       return res.status(503).json({ error: 'Layanan AI belum tersedia.', code: 'no_internet', retryable: true });
@@ -393,9 +484,9 @@ aiRouter.post("/tool-content", async (req, res) => {
         if (mode === 'vertex') {
           result = await generateToolContentVertex(toolId, prompt, selectedVertexModel);
         } else if (mode === 'gemini') {
-          result = await generateToolContentGemini(toolId, prompt, geminiApiKey, selectedGeminiModel);
+          result = await generateToolContentGemini(toolId, prompt, undefined, selectedGeminiModel);
         } else if (mode === 'ollama') {
-          result = await generateToolContentOllama(toolId, prompt, ollamaBaseUrl, selectedOllamaModel || status.ollamaStatus?.activeModel);
+          result = await generateToolContentOllama(toolId, prompt, safeOllamaUrl, selectedOllamaModel || status.ollamaStatus?.activeModel);
         }
         success = true;
         break;
@@ -416,13 +507,18 @@ aiRouter.post("/tool-content", async (req, res) => {
   }
 });
 
-aiRouter.post("/transcribe", async (req, res) => {
+aiRouter.post("/transcribe", aiGenerateLimiter, async (req, res) => {
   try {
-    const { base64Audio, aiPreference, geminiApiKey, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel } = req.body;
+    const parsed = TranscribeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Data audio tidak valid atau terlalu besar.', code: 'invalid_input', retryable: false });
+    }
+    const { base64Audio, aiPreference, ollamaBaseUrl, selectedGeminiModel, selectedOllamaModel, selectedVertexModel } = parsed.data;
+    const safeOllamaUrl = getOllamaUrl(ollamaBaseUrl);
     const configuredMode = getRuntimePreference(aiPreference);
-    const status = await getAvailableMode(geminiApiKey, ollamaBaseUrl, selectedOllamaModel);
+    const status = await getAvailableMode(safeOllamaUrl, selectedOllamaModel);
 
-    const candidateModes = getCandidateModes(configuredMode, status, geminiApiKey);
+    const candidateModes = getCandidateModes(configuredMode, status);
 
     if (candidateModes.length === 0 || status.mode === 'unavailable') {
       return res.status(503).json({ error: 'Transkripsi suara membutuhkan Gemini atau layanan lokal yang tersedia.', code: 'no_internet', retryable: true });
@@ -436,11 +532,11 @@ aiRouter.post("/transcribe", async (req, res) => {
       try {
         logger.info(`Attempting /transcribe with mode: ${mode}`);
         if (mode === 'vertex') {
-          text = await transcribeAudioVertex(base64Audio, selectedVertexModel);
+          text = await transcribeAudioVertex(base64Audio, 'audio/webm', selectedVertexModel);
         } else if (mode === 'gemini') {
-          text = await transcribeAudioGemini(base64Audio, geminiApiKey, selectedGeminiModel);
+          text = await transcribeAudioGemini(base64Audio, undefined, selectedGeminiModel);
         } else if (mode === 'ollama') {
-          text = await transcribeAudioOllama(base64Audio, ollamaBaseUrl, selectedOllamaModel || status.ollamaStatus?.activeModel);
+          text = await transcribeAudioOllama(base64Audio, safeOllamaUrl, selectedOllamaModel || status.ollamaStatus?.activeModel);
         }
         success = true;
         break;

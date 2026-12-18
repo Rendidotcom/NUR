@@ -5,23 +5,10 @@ import { useTranslation } from '../utils/translations';
 
 export const BoardSettingsTool: React.FC = () => {
   const { t } = useTranslation();
-  const { theme, toggleTheme, aiPreference, setAiPreference, createNewSession } = useStore();
-
-  const [geminiApiKey, setGeminiApiKeyLocal] = useState(
-    () => localStorage.getItem('gemini_api_key_override') || ''
-  );
-  const [ollamaBaseUrl, setOllamaBaseUrlLocal] = useState(
-    () => localStorage.getItem('ollama_base_url_override') || ''
-  );
-
-  const handleGeminiKeyChange = (val: string) => {
-    setGeminiApiKeyLocal(val);
-    localStorage.setItem('gemini_api_key_override', val);
-  };
+  const { theme, toggleTheme, aiPreference, setAiPreference, createNewSession, ollamaBaseUrl, setOllamaBaseUrl } = useStore();
 
   const handleOllamaUrlChange = (val: string) => {
-    setOllamaBaseUrlLocal(val);
-    localStorage.setItem('ollama_base_url_override', val);
+    setOllamaBaseUrl(val);
   };
 
   return (
@@ -63,19 +50,12 @@ export const BoardSettingsTool: React.FC = () => {
           </p>
         </div>
 
-        {/* Gemini API Key Input */}
+        {/* Server-side API Key Notice */}
         {(aiPreference === 'gemini' || aiPreference === 'auto') && (
           <div className="space-y-1.5 pt-2 border-t border-slate-100">
             <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">{t('geminiApiKeyOverride', 'Kunci API Gemini')}</label>
-            <input 
-              type="password"
-              value={geminiApiKey}
-              onChange={(e) => handleGeminiKeyChange(e.target.value)}
-              placeholder={t('geminiApiKeyPlaceholder', 'Masukkan Kunci API Gemini...')}
-              className="w-full bg-slate-50 border-none rounded-xl py-2 px-3 text-xs font-semibold text-slate-700 placeholder-slate-400 focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-            />
-            <p className="text-[9px] text-slate-400">
-              {t('geminiApiKeyLocalDesc', 'Kunci API disimpan secara lokal. Menggunakan model')} <code className="bg-slate-100 px-1 rounded text-slate-600 font-bold">gemma-4-31b-it</code>.
+            <p className="text-[10px] text-slate-500 leading-relaxed">
+              {t('serverManagedKeyHint', 'Kunci API dikelola secara aman di sisi server melalui environment variable (GEMINI_API_KEY).')}
             </p>
           </div>
         )}

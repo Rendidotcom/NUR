@@ -21,14 +21,19 @@ release-zip
 
 # Environment — NEVER commit real keys
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.service-account.json
+*service-account*.json
 .service-account.json
+credentials*.json
+*.pem
+*.key
+*.p12
 .vercel
 
 # Runtime server state
-rooms_persistence.json
+rooms_persistence.json*
 
 # Local machine artifacts
 lint_output.txt

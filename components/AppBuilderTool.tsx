@@ -36,7 +36,13 @@ export const AppBuilderTool: React.FC<AppBuilderToolProps> = ({ config }) => {
             ${config.js || ''}
           } catch (e) {
             console.error('JS Error:', e);
-            document.body.innerHTML += '<div style="color: red; padding: 20px; background: #fee; border: 1px solid red; margin: 20px; border-radius: 8px;"><strong>JS Runtime Error:</strong> ' + e.message + '</div>';
+            const errBox = document.createElement('div');
+            errBox.style.cssText = 'color: red; padding: 20px; background: #fee; border: 1px solid red; margin: 20px; border-radius: 8px;';
+            const strong = document.createElement('strong');
+            strong.textContent = 'JS Runtime Error: ';
+            errBox.appendChild(strong);
+            errBox.appendChild(document.createTextNode(String(e && e.message ? e.message : e)));
+            document.body.appendChild(errBox);
           }
         </script>
       </body>
@@ -82,7 +88,8 @@ export const AppBuilderTool: React.FC<AppBuilderToolProps> = ({ config }) => {
               const blob = new Blob([srcDoc], { type: 'text/html' });
               const a = document.createElement('a');
               a.href = URL.createObjectURL(blob);
-              a.download = `${config.title || 'app'}.html`;
+              const safeName = (config.title || 'app').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'app';
+              a.download = `${safeName}.html`;
               a.click();
               URL.revokeObjectURL(a.href);
             }}
@@ -114,7 +121,7 @@ export const AppBuilderTool: React.FC<AppBuilderToolProps> = ({ config }) => {
                   srcDoc={srcDoc}
                   title="App View"
                   className="w-full h-full border-0"
-                  sandbox="allow-scripts allow-same-origin allow-forms"
+                  sandbox="allow-scripts allow-forms"
                 />
               </div>
             </motion.div>

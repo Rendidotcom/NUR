@@ -41,42 +41,49 @@ export const DomOverlay: React.FC = () => {
 
     const printWindow = window.open('', '_blank', 'width=800,height=900');
     if (!printWindow) return;
+    printWindow.opener = null;
 
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>${el.componentType || 'NUR Document'}</title>
-          <script src="https://cdn.tailwindcss.com"></script>
-          <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" />
-          <style>
-            @media print {
-              body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              /* Hide elements with no-print class */
-              .no-print { display: none !important; }
-              /* Ensure the content spans full width without weird scrollbars */
-              .print-container { overflow: visible !important; height: auto !important; }
-              /* Remove rounded corners and shadows for cleaner print */
-              * { box-shadow: none !important; border-radius: 0 !important; }
-            }
-            body { padding: 40px; font-family: 'Inter', sans-serif; }
-            .print-container { max-width: 800px; margin: 0 auto; }
-          </style>
-        </head>
-        <body>
-          <div class="print-container">
-            ${elementNode.innerHTML}
-          </div>
-          <script>
-            // Wait for Tailwind, KaTeX and images to render
-            setTimeout(() => {
-              window.print();
-              window.close();
-            }, 1000);
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
+    const doc = printWindow.document;
+    doc.title = String(el.componentType || 'NUR Document');
+
+    const katexLink = doc.createElement('link');
+    katexLink.rel = 'stylesheet';
+    katexLink.href = 'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css';
+    doc.head.appendChild(katexLink);
+
+    const styleEl = doc.createElement('style');
+    styleEl.textContent = `
+      @media print {
+        body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .no-print { display: none !important; }
+        .print-container { overflow: visible !important; height: auto !important; }
+        * { box-shadow: none !important; border-radius: 0 !important; }
+      }
+      body { padding: 40px; font-family: 'Inter', sans-serif; color: #0f172a; }
+      .print-container { max-width: 800px; margin: 0 auto; }
+    `;
+    doc.head.appendChild(styleEl);
+
+    const container = doc.createElement('div');
+    container.className = 'print-container';
+    const cloned = elementNode.cloneNode(true) as HTMLElement;
+    cloned.querySelectorAll('script, iframe, object, embed').forEach(node => node.remove());
+    cloned.querySelectorAll('*').forEach(node => {
+      for (const attr of Array.from(node.attributes)) {
+        if (attr.name.toLowerCase().startsWith('on')) {
+          node.removeAttribute(attr.name);
+        } else if ((attr.name === 'href' || attr.name === 'src') && attr.value.trim().toLowerCase().startsWith('javascript:')) {
+          node.removeAttribute(attr.name);
+        }
+      }
+    });
+    container.appendChild(cloned);
+    doc.body.appendChild(container);
+
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 600);
   };
 
   const renderContent = (el: DomElementState) => {
@@ -103,8 +110,9 @@ export const DomOverlay: React.FC = () => {
           return <AppBuilderTool config={el.config} />;
         case 'QUIZ_APP':
           return <QuizApp config={el.config} />;
-        case 'IMAGE_URL':
-          // Raw image URL rendered in an iframe for isolation
+        case 'IMAGE_URL': {
+          const rawSrc = el.html?.match(/src="([^"]+)"/)?.[1] || '';
+          const isSafeImageSrc = /^(https?:\/\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(rawSrc.trim());
           return (
             <div
               style={{
@@ -117,24 +125,29 @@ export const DomOverlay: React.FC = () => {
                 padding: '12px'
               }}
             >
-              <img
-                src={el.html?.match(/src="([^"]+)"/)?.[1] || ''}
-                alt="AI Generated"
-                style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: '10px' }}
-              />
+              {isSafeImageSrc ? (
+                <img
+                  src={rawSrc}
+                  alt="AI Generated"
+                  style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: '10px' }}
+                />
+              ) : (
+                <span className="text-xs text-slate-400">URL gambar tidak valid</span>
+              )}
             </div>
           );
+        }
         // More sophisticated components can be added as raw items here
       }
     }
     
-    // Fallback to traditional raw HTML injected into an iframe
+    // Fallback to traditional raw HTML injected into an isolated sandboxed iframe
     return (
       <iframe
         srcDoc={el.html}
         title={el.id}
         className={`absolute inset-0 h-full w-full border-0 ${isActing ? 'pointer-events-none' : 'pointer-events-auto'}`}
-        sandbox="allow-scripts allow-same-origin allow-forms"
+        sandbox="allow-scripts allow-forms"
       />
     );
   };

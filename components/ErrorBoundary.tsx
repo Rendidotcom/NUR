@@ -22,17 +22,6 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('React Error Boundary:', error, errorInfo);
-    
-    // Send to server for logging (if server has error logging endpoint)
-    fetch('/api/log-error', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        error: error.message,
-        stack: error.stack,
-        componentStack: errorInfo.componentStack
-      })
-    }).catch(() => {});
   }
 
   render() {

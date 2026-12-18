@@ -53,9 +53,52 @@ export const CALCULATOR_TEMPLATE = `
     updateDisplay();
   }
 
+  function safeEvaluate(expr) {
+    const normalized = String(expr).replace(/\s+/g, '');
+    if (!/^[0-9+\-*/.%]+$/.test(normalized)) throw new Error('Invalid');
+    const tokens = normalized.match(/(\d+(?:\.\d+)?|[+\-*/%])/g) || [];
+    if (!tokens.length) throw new Error('Empty');
+    const values = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if ((tok === '-' || tok === '+') && (i === 0 || ['+', '-', '*', '/', '%'].includes(tokens[i - 1]))) {
+        const next = tokens[++i];
+        if (next === undefined || isNaN(Number(next))) throw new Error('Invalid');
+        values.push(Number(tok + next));
+      } else if (!['+', '-', '*', '/', '%'].includes(tok)) {
+        values.push(Number(tok));
+      } else {
+        values.push(tok);
+      }
+    }
+    const pass1 = [values[0]];
+    for (let i = 1; i < values.length; i += 2) {
+      const op = values[i];
+      const rhs = values[i + 1];
+      if (typeof rhs !== 'number') throw new Error('Invalid');
+      if (op === '*' || op === '/' || op === '%') {
+        const lhs = pass1.pop();
+        if (typeof lhs !== 'number' || ((op === '/' || op === '%') && rhs === 0)) throw new Error('Invalid');
+        pass1.push(op === '*' ? lhs * rhs : op === '/' ? lhs / rhs : lhs % rhs);
+      } else {
+        pass1.push(op, rhs);
+      }
+    }
+    let acc = pass1[0];
+    if (typeof acc !== 'number') throw new Error('Invalid');
+    for (let i = 1; i < pass1.length; i += 2) {
+      const op = pass1[i];
+      const rhs = pass1[i + 1];
+      if (typeof rhs !== 'number') throw new Error('Invalid');
+      acc = op === '+' ? acc + rhs : acc - rhs;
+    }
+    if (!Number.isFinite(acc)) throw new Error('Invalid');
+    return acc;
+  }
+
   function calculate() {
     try {
-      const result = eval(currentEquation + currentDisplay);
+      const result = safeEvaluate(currentEquation + currentDisplay);
       currentDisplay = String(parseFloat(result.toFixed(8)));
       currentEquation = '';
       updateDisplay();
